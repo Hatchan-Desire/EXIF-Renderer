@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "exif-renderer"
+version = "0.1.0"
+description = "Render camera EXIF info onto photos without degrading image quality"
+requires-python = ">=3.10"
+dependencies = ["Pillow>=11.0"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+exif-renderer = "exif_renderer.cli:main"
+
+[tool.setuptools]
+packages = ["exif_renderer"]
+
+[tool.setuptools.package-data]
+exif_renderer = ["fonts/*.ttf", "fonts/OFL.txt"]
