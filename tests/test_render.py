@@ -142,9 +142,10 @@ def test_gui_settings_roundtrip(tmp_path: Path):
     from PySide6.QtCore import QSettings
     from exif_renderer.gui import Settings
     qs = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
-    s = Settings(mode="frame", pos_frame="bottom-left", color_frame="white", size="large", shadow=False)
+    s = Settings(mode="frame", pos_frame="bottom-left", color_overlay="white", size="large", shadow=False)
     s.save(qs)
     qs.sync()
     r = Settings.load(QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat))
     assert r == s
-    assert r.style().frame and r.style().color == "#FFFFFF" and r.style().position == "bottom-left"
+    # 白枠では文字色は黒で固定
+    assert r.style().frame and r.style().color == "#000000" and r.style().position == "bottom-left"

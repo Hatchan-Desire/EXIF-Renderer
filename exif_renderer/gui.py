@@ -14,7 +14,7 @@ from PySide6.QtGui import QColor, QDesktopServices, QImage, QPainter, QPen, QPix
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
     QLabel, QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QProgressBar, QPushButton,
-    QSizePolicy, QSplitter, QVBoxLayout, QWidget,
+    QScrollArea, QSizePolicy, QSplitter, QVBoxLayout, QWidget,
 )
 
 from .core import DEFAULT_OUT_DIRNAME, OutputOptions, collect_inputs, process_file, render_preview
@@ -36,8 +36,7 @@ class Settings:
     mode: str = "overlay"                        # overlay / frame
     pos_overlay: str = "bottom-right"
     pos_frame: str = "bottom-center"
-    color_overlay: str = "white"
-    color_frame: str = "black"
+    color_overlay: str = "white"                 # 白枠モードの文字色は黒で固定
     size: str = "medium"
     shadow: bool = True
     format: str = "keep"                         # keep / png / tiff
@@ -50,7 +49,7 @@ class Settings:
 
     @property
     def color(self) -> str:
-        return self.color_frame if self.mode == "frame" else self.color_overlay
+        return "black" if self.mode == "frame" else self.color_overlay
 
     def style(self) -> Style:
         return Style(
@@ -85,7 +84,7 @@ class Settings:
         d = cls()
         valid = {
             "mode": ("overlay", "frame"), "size": tuple(SIZES), "format": ("keep", "png", "tiff"),
-            "jpeg_quality": ("max", "keep"), "color_overlay": tuple(COLORS), "color_frame": tuple(COLORS),
+            "jpeg_quality": ("max", "keep"), "color_overlay": tuple(COLORS),
             "pos_overlay": tuple(p for p, _ in POSITION_LABELS),
             "pos_frame": ("bottom-left", "bottom-center", "bottom-right"),
         }
@@ -112,6 +111,7 @@ class Segmented(QWidget):
     def __init__(self, items: list[tuple[str, str]], columns: int | None = None):
         super().__init__()
         self.setStyleSheet(SEGMENT_STYLE)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.group = QButtonGroup(self)
         self.group.setExclusive(True)
         self.buttons: dict[str, QPushButton] = {}
@@ -248,7 +248,7 @@ class MainWindow(QMainWindow):
         self.file_list = QListWidget()
         self.file_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.file_list.setMaximumHeight(170)
-        self.file_list.currentRowChanged.connect(lambda _: self._schedule_preview())
+        self.file_list.currentRowChanged.connect(self._on_current_changed)
 
         add_files = QPushButton("ファイルを追加…")
         add_files.clicked.connect(self._choose_files)
@@ -270,7 +270,7 @@ class MainWindow(QMainWindow):
         ll.addWidget(self.file_list)
 
         # ---- 右: 設定
-        self.seg_mode = Segmented([("overlay", "写真に重ねる"), ("frame", "白枠(チェキ風)")])
+        self.seg_mode = Segmented([("overlay", "写真に重ねる"), ("frame", "白枠")])
         self.seg_pos = Segmented(POSITION_LABELS, columns=3)
         self.seg_color = Segmented([("white", "白"), ("black", "黒")])
         self.seg_size = Segmented([("small", "小"), ("medium", "中"), ("large", "大")])
@@ -299,16 +299,18 @@ class MainWindow(QMainWindow):
         self.export_btn = QPushButton("書き出し")
         self.export_btn.setMinimumHeight(44)
         self.export_btn.setStyleSheet("font-weight: bold; font-size: 15px;")
-        self.export_btn.clicked.connect(self._export)
+        self.export_btn.clicked.connect(lambda: self._export(self.files()))
+        self.export_one_btn = QPushButton("選択中の 1 枚を書き出し")
+        self.export_one_btn.setMinimumHeight(32)
+        self.export_one_btn.clicked.connect(lambda: self._export(self._current_file()))
         self.progress = QProgressBar()
         self.progress.setVisible(False)
         self.status = QLabel()
         self.status.setWordWrap(True)
 
-        right = QWidget()
-        right.setMinimumWidth(300)
-        right.setMaximumWidth(380)
-        rl = QVBoxLayout(right)
+        settings_panel = QWidget()
+        rl = QVBoxLayout(settings_panel)
+        rl.setContentsMargins(0, 0, 8, 0)
 
         def section(title: str, widget: QWidget, note: QLabel | None = None):
             lbl = QLabel(title)
@@ -322,7 +324,9 @@ class MainWindow(QMainWindow):
         self.pos_note = QLabel("白枠では左・中央・右のみ選べます")
         self.pos_note.setStyleSheet("color: gray; font-size: 11px;")
         section("位置", self.seg_pos, self.pos_note)
-        section("文字色", self.seg_color)
+        self.color_note = QLabel("白枠では黒で固定です")
+        self.color_note.setStyleSheet("color: gray; font-size: 11px;")
+        section("文字色", self.seg_color, self.color_note)
         section("文字サイズ", self.seg_size)
         section("影", self.seg_shadow)
         line = QFrame()
@@ -340,9 +344,23 @@ class MainWindow(QMainWindow):
         rl.addWidget(self.out_label)
         rl.addLayout(out_row)
         rl.addStretch(1)
-        rl.addWidget(self.progress)
-        rl.addWidget(self.status)
-        rl.addWidget(self.export_btn)
+
+        # 設定部分は縦に収まらないときスクロールし、書き出しボタンは常に下に表示する
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidget(settings_panel)
+
+        right = QWidget()
+        right.setMinimumWidth(310)
+        right.setMaximumWidth(400)
+        outer = QVBoxLayout(right)
+        outer.addWidget(scroll, 1)
+        outer.addWidget(self.progress)
+        outer.addWidget(self.status)
+        outer.addWidget(self.export_one_btn)
+        outer.addWidget(self.export_btn)
 
         splitter = QSplitter()
         splitter.addWidget(left)
@@ -365,6 +383,8 @@ class MainWindow(QMainWindow):
         self.pos_note.setVisible(frame)
         self.seg_pos.set_value(s.position)
         self.seg_color.set_value(s.color)
+        self.seg_color.set_enabled_keys(["black"] if frame else list(COLORS))
+        self.color_note.setVisible(frame)
         self.seg_size.set_value(s.size)
         self.seg_shadow.set_value("on" if s.shadow else "off")
         self.seg_shadow.setEnabled(not frame)
@@ -393,7 +413,8 @@ class MainWindow(QMainWindow):
         self._set("pos_frame" if self.s.mode == "frame" else "pos_overlay", pos)
 
     def _on_color(self, color: str) -> None:
-        self._set("color_frame" if self.s.mode == "frame" else "color_overlay", color)
+        if self.s.mode != "frame":
+            self._set("color_overlay", color)
 
     def _set_output(self, path: str) -> None:
         self._set("output_dir", path, preview=False)
@@ -449,10 +470,20 @@ class MainWindow(QMainWindow):
         self._update_export_label()
         self._schedule_preview()
 
+    def _current_file(self) -> list[Path]:
+        item = self.file_list.currentItem()
+        return [Path(item.data(Qt.ItemDataRole.UserRole))] if item else []
+
+    def _on_current_changed(self, _row: int) -> None:
+        self._update_export_label()
+        self._schedule_preview()
+
     def _update_export_label(self) -> None:
         n = self.file_list.count()
-        self.export_btn.setText(f"書き出し({n} 枚)" if n else "書き出し")
-        self.export_btn.setEnabled(n > 0 and self.worker is None)
+        idle = self.worker is None
+        self.export_btn.setText(f"すべて書き出し({n} 枚)" if n else "すべて書き出し")
+        self.export_btn.setEnabled(n > 0 and idle)
+        self.export_one_btn.setEnabled(self.file_list.currentItem() is not None and idle)
 
     # ---- ドラッグ&ドロップ
     def dragEnterEvent(self, e) -> None:
@@ -495,8 +526,7 @@ class MainWindow(QMainWindow):
             self.preview.set_image(_to_pixmap(img))
 
     # ---- 書き出し
-    def _export(self) -> None:
-        files = self.files()
+    def _export(self, files: list[Path]) -> None:
         if not files or self.worker is not None:
             return
         self.worker = ExportWorker(files, self.s.style(), self.s.output_options())
