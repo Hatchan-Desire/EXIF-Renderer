@@ -24,6 +24,7 @@ POSITIONS = (
 class Style:
     position: str | None = None      # None のときモードに応じた既定値
     font_size: int | None = None     # 下段の文字サイズ(px)。None で画像サイズから自動
+    font_scale: float = 1.0          # 自動サイズに掛ける倍率(font_size 指定時は無視)
     color: str | None = None         # None のとき 重ね書き=白 / 白枠=濃いグレー
     frame: bool = False              # チェキ風の白枠を付けてそこに書く
     frame_color: str = "#FFFFFF"
@@ -89,13 +90,18 @@ def _text_mask(block: _Block, align: str, pad: int) -> Image.Image:
 
 def _composite(img: Image.Image, xy: tuple[int, int], mask: Image.Image,
                color: tuple[int, ...], shadow: Image.Image | None) -> None:
-    """mask の範囲だけ img を書き換える(それ以外のピクセルは触らない)。"""
+    """mask の範囲だけ img を書き換える(それ以外のピクセルは触らない)。
+
+    影は文字色と反対の明るさ(明るい文字なら黒、暗い文字なら白)で付ける。
+    """
     x, y = xy
     box = (x, y, x + mask.width, y + mask.height)
     region = img.crop(box)
     if shadow is not None:
-        black = Image.new(img.mode, region.size, (0,) * len(img.getbands()))
-        region = Image.composite(black, region, shadow)
+        luminance = 0.299 * color[0] + 0.587 * color[1] + 0.114 * color[2]
+        v = 0 if luminance >= 128 else 255
+        shade = (v, v, v, 255)[: len(img.getbands())]
+        region = Image.composite(Image.new(img.mode, region.size, shade), region, shadow)
     fill = color[: len(img.getbands())]
     if img.mode == "RGBA" and len(fill) == 3:
         fill = (*fill, 255)
@@ -124,7 +130,7 @@ def _render_overlay(img: Image.Image, info: PhotoInfo, style: Style, short: int)
     position = style.position or "bottom-right"
     if position not in POSITIONS:
         raise ValueError(f"position must be one of {POSITIONS}")
-    size = style.font_size or max(8, round(short * 0.022))
+    size = style.font_size or max(8, round(short * 0.022 * style.font_scale))
     color = ImageColor.getrgb(style.color or "#FFFFFF")
     block = _layout(info, style, size)
 
@@ -159,7 +165,7 @@ def _render_frame(img: Image.Image, info: PhotoInfo, style: Style, short: int) -
     position = style.position or "bottom-center"
     if position not in POSITIONS:
         raise ValueError(f"position must be one of {POSITIONS}")
-    size = style.font_size or max(8, round(short * 0.028))
+    size = style.font_size or max(8, round(short * 0.028 * style.font_scale))
     color = ImageColor.getrgb(style.color or "#333333")
     frame_color = ImageColor.getrgb(style.frame_color)
     block = _layout(info, style, size)

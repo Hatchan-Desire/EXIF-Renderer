@@ -121,3 +121,30 @@ def test_keep_quality(jpeg: Path, tmp_path: Path):
     assert cli.main([str(jpeg), "-o", str(out_dir), "--jpeg-quality", "keep"]) == 0
     res = Image.open(out_dir / "20251103140509.jpg")
     assert res.quantization == Image.open(jpeg).quantization
+
+
+def test_preview_reports_original_size(tmp_path: Path):
+    from exif_renderer.core import render_preview
+    p = tmp_path / "rot.jpg"
+    _photo().save(p, quality=95, exif=_exif(orientation=6).tobytes())
+    img, info = render_preview(p, cli_style(), max_side=400)
+    assert (info.width, info.height) == (H, W)
+    assert max(img.size) <= 800 and img.width < img.height
+
+
+def cli_style():
+    from exif_renderer.render import Style
+    return Style()
+
+
+def test_gui_settings_roundtrip(tmp_path: Path):
+    pytest.importorskip("PySide6")
+    from PySide6.QtCore import QSettings
+    from exif_renderer.gui import Settings
+    qs = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+    s = Settings(mode="frame", pos_frame="bottom-left", color_frame="white", size="large", shadow=False)
+    s.save(qs)
+    qs.sync()
+    r = Settings.load(QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat))
+    assert r == s
+    assert r.style().frame and r.style().color == "#FFFFFF" and r.style().position == "bottom-left"

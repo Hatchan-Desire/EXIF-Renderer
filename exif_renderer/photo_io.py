@@ -45,13 +45,23 @@ def _bit_depth_over_8(path: Path, img: Image.Image) -> bool:
     return False
 
 
-def open_image(path: Path) -> tuple[Image.Image, Image.Image]:
-    """(元の Image, 向き補正済みで RGB/RGBA の Image) を返す。"""
+def open_image(path: Path, draft_max: int | None = None) -> tuple[Image.Image, Image.Image]:
+    """(元の Image, 向き補正済みで RGB/RGBA の Image) を返す。
+
+    draft_max を指定すると、JPEG は縮小デコードして高速に開く(プレビュー専用。
+    元画像の向き補正後サイズは src.info["full_size"] に入る)。
+    """
     src = Image.open(path)
     if src.format not in ("JPEG", "MPO", "PNG", "TIFF"):
         raise UnsupportedImage(f"未対応の形式です: {src.format}")
     if _bit_depth_over_8(path, src):
         raise UnsupportedImage("8bit を超える画像は、劣化を避けるため現在は未対応です")
+
+    orientation = src.getexif().get(TAG_ORIENTATION, 1)
+    w, h = src.size
+    src.info["full_size"] = (h, w) if orientation in (5, 6, 7, 8) else (w, h)
+    if draft_max and src.format in ("JPEG", "MPO"):
+        src.draft("RGB", (draft_max, draft_max))
 
     img = src
     if img.mode in ("L", "P"):
@@ -64,7 +74,6 @@ def open_image(path: Path) -> tuple[Image.Image, Image.Image]:
     else:
         img.load()
 
-    orientation = src.getexif().get(TAG_ORIENTATION, 1)
     for t in _TRANSPOSE.get(orientation, ()):
         img = img.transpose(t)  # 90 度単位の回転・反転なので画素値は変わらない
     return src, img

@@ -10,10 +10,14 @@ requires-python = ">=3.10"
 dependencies = ["Pillow>=11.0"]
 
 [project.optional-dependencies]
+gui = ["PySide6>=6.5"]
 dev = ["pytest"]
 
 [project.scripts]
 exif-renderer = "exif_renderer.cli:main"
+
+[project.gui-scripts]
+exif-renderer-gui = "exif_renderer.gui:main"
 
 [tool.setuptools]
 packages = ["exif_renderer"]
